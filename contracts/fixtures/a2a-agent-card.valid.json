@@ -1,0 +1,28 @@
+{
+  "name": "ivaldi-platform-agent",
+  "description": "Product-agnostic hexagonal agent runtime providing bounded tool execution and ACL-pre-filtered hybrid RAG retrieval.",
+  "version": "1.0.0",
+  "url": "http://localhost:8080/v1/agent/invoke",
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false,
+    "stateTransitionHistory": true
+  },
+  "skills": [
+    {
+      "id": "hybrid-rag-search",
+      "name": "Hybrid RRF Knowledge Search",
+      "description": "Retrieve ACL-filtered document chunks using Dense + BM25 Reciprocal Rank Fusion and return grounded citations.",
+      "tags": ["rag", "hybrid-rrf", "citations"]
+    },
+    {
+      "id": "policy-guardrail-check",
+      "name": "Policy Guardrail Evaluation",
+      "description": "Inspect prompts and outputs for injection patterns, secret leakage, and token-budget compliance.",
+      "tags": ["security", "guardrails"]
+    }
+  ],
+  "authentication": {
+    "schemes": ["bearer"]
+  }
+}

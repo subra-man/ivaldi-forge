@@ -1,0 +1,87 @@
+# Local Kubernetes overrides (Kind / Minikube / Docker Desktop K8s).
+
+global:
+  cloud: local
+  environment: local
+  shortSha: "local"
+  imageRegistry: "ivaldi-local"
+  imagePullPolicy: IfNotPresent
+  imageTag: "dev"
+  otelEndpoint: "http://otel-collector:4317"
+
+serviceAccount:
+  annotations: {}
+
+networkPolicy:
+  enabled: false
+
+ingress:
+  enabled: false
+  className: nginx
+
+workloads:
+  nodeGateway:
+    replicaCount: 1
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+  pythonAgent:
+    replicaCount: 1
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  rustGuardrail:
+    replicaCount: 1
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+    resources:
+      requests:
+        cpu: 50m
+        memory: 32Mi
+      limits:
+        cpu: 250m
+        memory: 128Mi
+  javaDomain:
+    replicaCount: 1
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 768Mi
+  webConsole:
+    replicaCount: 1
+    hpa:
+      enabled: false
+    pdb:
+      enabled: false
+    resources:
+      requests:
+        cpu: 25m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi

@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (gitignored) and customize for your GCP project.
+
+project_id              = "replace-with-gcp-project-id"
+project_name            = "ivaldi-forge"
+environment             = "dev"
+region                  = "us-central1"
+github_repo             = "subra-man/ivaldi-forge"
+short_sha               = "dev"
+enable_gke              = true
+enable_cloud_run        = true
+enable_backing_services = true
+sql_tier                = "db-f1-micro"
+deletion_protection     = false
+candidate_revision      = ""

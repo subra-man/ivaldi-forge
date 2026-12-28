@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ivaldi-forge.dev/contracts/agents/mcp-tool-definition.schema.json",
+  "title": "MCP Tool Definition",
+  "description": "Schema for outcome-oriented MCP tools enforcing flat inputSchema.properties, strictly fewer than 8 parameters (maxProperties: 7), version, and canonical SHA-256 schema pin.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "description",
+    "inputSchema",
+    "version",
+    "schema_sha256"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$",
+      "description": "Outcome-oriented snake_case tool name."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10,
+      "description": "Clear description of the outcome and side effects."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "schema_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase hex SHA-256 digest of canonicalized inputSchema JSON (sorted keys, compact)."
+    },
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "properties", "additionalProperties"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "object"
+        },
+        "additionalProperties": {
+          "type": "boolean",
+          "const": false
+        },
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "properties": {
+          "type": "object",
+          "maxProperties": 7,
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": ["string", "number", "integer", "boolean"]
+                  },
+                  "description": { "type": "string" },
+                  "default": {},
+                  "enum": { "type": "array" },
+                  "minimum": { "type": "number" },
+                  "maximum": { "type": "number" },
+                  "minLength": { "type": "integer", "minimum": 0 },
+                  "maxLength": { "type": "integer", "minimum": 1 }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": ["type", "items"],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "array"
+                  },
+                  "description": { "type": "string" },
+                  "minItems": { "type": "integer", "minimum": 0 },
+                  "maxItems": { "type": "integer", "minimum": 1 },
+                  "items": {
+                    "type": "object",
+                    "required": ["type"],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": ["string", "number", "integer", "boolean"]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

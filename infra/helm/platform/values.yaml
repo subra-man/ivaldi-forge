@@ -1,0 +1,261 @@
+# Cloud-neutral defaults for Ivaldi Forge umbrella chart.
+# Override per environment with values-local.yaml, values-aws.yaml, or values-gcp.yaml.
+
+global:
+  cloud: local
+  environment: dev
+  shortSha: "dev"
+  imageRegistry: "ghcr.io/subra-man/ivaldi-forge"
+  imagePullPolicy: IfNotPresent
+  imageTag: "0.1.0"
+  imagePullSecrets: []
+  otelEndpoint: "http://otel-collector:4317"
+  commonLabels: {}
+  commonEnv: []
+
+serviceAccount:
+  create: true
+  name: ""
+  automountServiceAccountToken: false
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  capabilities:
+    drop:
+      - ALL
+
+networkPolicy:
+  enabled: true
+  ingressNamespaceSelector: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: ivaldi.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: webConsole
+        - path: /v1/agent
+          pathType: Prefix
+          service: nodeGateway
+        - path: /v1/rag
+          pathType: Prefix
+          service: pythonAgent
+  tls: []
+
+workloads:
+  nodeGateway:
+    enabled: true
+    name: node-gateway
+    image:
+      repository: node-gateway
+      tag: ""
+    port: 8080
+    replicaCount: 2
+    readOnlyRootFilesystem: true
+    probes:
+      livenessPath: /health
+      readinessPath: /ready
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    env:
+      - name: NODE_ENV
+        value: production
+      - name: PORT
+        value: "8080"
+
+  pythonAgent:
+    enabled: true
+    name: python-agent
+    image:
+      repository: python-agent
+      tag: ""
+    port: 8080
+    replicaCount: 2
+    readOnlyRootFilesystem: true
+    probes:
+      livenessPath: /health
+      readinessPath: /ready
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    env:
+      - name: PORT
+        value: "8080"
+      - name: PYTHONDONTWRITEBYTECODE
+        value: "1"
+
+  rustGuardrail:
+    enabled: true
+    name: rust-guardrail
+    image:
+      repository: rust-guardrail
+      tag: ""
+    port: 8080
+    replicaCount: 2
+    readOnlyRootFilesystem: true
+    probes:
+      livenessPath: /health
+      readinessPath: /ready
+      initialDelaySeconds: 3
+      periodSeconds: 10
+      timeoutSeconds: 2
+      failureThreshold: 3
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 12
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    env:
+      - name: PORT
+        value: "8080"
+
+  javaDomain:
+    enabled: true
+    name: java-domain
+    image:
+      repository: java-domain
+      tag: ""
+    port: 8080
+    replicaCount: 2
+    readOnlyRootFilesystem: true
+    probes:
+      livenessPath: /health
+      readinessPath: /ready
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1Gi
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 75
+    pdb:
+      enabled: true
+      minAvailable: 1
+    env:
+      - name: QUARKUS_HTTP_PORT
+        value: "8080"
+
+  webConsole:
+    enabled: true
+    name: web-console
+    image:
+      repository: web-console
+      tag: ""
+    port: 8080
+    replicaCount: 2
+    # nginx-unprivileged writes temp files to /tmp (mounted emptyDir in deployment.yaml)
+    readOnlyRootFilesystem: true
+    probes:
+      livenessPath: /health
+      readinessPath: /ready
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 75
+    pdb:
+      enabled: true
+      minAvailable: 1
+    env: []
+
+otelCollector:
+  enabled: true
+  name: otel-collector
+  image:
+    repository: otel/opentelemetry-collector-contrib
+    tag: "0.116.1"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  grpcPort: 4317
+  httpPort: 4318
+  healthPort: 13133
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  exporters:
+    debugVerbosity: basic
+    otlpEndpoint: ""

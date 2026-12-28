@@ -1,0 +1,23 @@
+[package]
+name = "ivaldi-rust"
+version = "0.1.0"
+edition = "2021"
+description = "Low-latency ACL-aware RRF Scoring and Policy Guardrail Engine"
+
+[lib]
+name = "ivaldi_rust"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ivaldi-rust"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.7"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["macros", "rt-multi-thread", "signal", "net"] }
+tower = "0.5"
+
+[dev-dependencies]
+http-body-util = "0.1"

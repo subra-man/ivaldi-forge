@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|run_command|Read|read_file|view_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .agents/hooks/pre-tool-guard.mjs"
+          }
+        ]
+      }
+    ]
+  }
+}

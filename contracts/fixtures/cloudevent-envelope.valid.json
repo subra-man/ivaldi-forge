@@ -1,0 +1,18 @@
+{
+  "specversion": "1.0",
+  "id": "evt-01j8k2m4p6q8r0s2t4u6v8w0x2",
+  "source": "urn:ivaldi-forge:services:python-rag",
+  "type": "rag.document.ingested.v1",
+  "time": "2026-04-12T10:15:30Z",
+  "datacontenttype": "application/json",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "subject": "documents/doc-runbook-404",
+  "data": {
+    "document_id": "doc-runbook-404",
+    "tenant_id": "tenant-alpha",
+    "allowed_principals": ["group:sre", "role:admin"],
+    "chunk_count": 6,
+    "embedding_model": "text-embedding-3-small",
+    "ingested_at": "2026-04-12T10:15:30Z"
+  }
+}

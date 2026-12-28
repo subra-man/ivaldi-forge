@@ -1,0 +1,142 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: ivaldi-postgres
+    environment:
+      POSTGRES_DB: ivaldi
+      POSTGRES_USER: ivaldi
+      POSTGRES_PASSWORD: ivaldi_local_dev_only
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ivaldi -d ivaldi"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - ivaldi-pgdata:/var/lib/postgresql/data
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: ivaldi-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4317"
+      - "4318"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: ivaldi-otel-collector
+    command:
+      - "--config=/etc/otel-collector-config.yaml"
+    configs:
+      - source: otel_collector_config
+        target: /etc/otel-collector-config.yaml
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8888:8888"
+    depends_on:
+      - jaeger
+
+  service-python:
+    profiles: ["services"]
+    build:
+      context: ./services/python
+      dockerfile: Dockerfile
+    environment:
+      PORT: "8080"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    ports:
+      - "8081:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      - postgres
+      - otel-collector
+
+  service-rust:
+    profiles: ["services"]
+    build:
+      context: ./services/rust
+      dockerfile: Dockerfile
+    environment:
+      PORT: "8080"
+    ports:
+      - "8082:8080"
+    depends_on:
+      - otel-collector
+
+  service-java-quarkus:
+    profiles: ["services"]
+    build:
+      context: ./services/java-quarkus
+      dockerfile: Dockerfile
+    environment:
+      PORT: "8080"
+      QUARKUS_HTTP_PORT: "8080"
+    ports:
+      - "8083:8080"
+    depends_on:
+      - postgres
+      - otel-collector
+
+  service-node:
+    profiles: ["services"]
+    build:
+      context: ./services/node
+      dockerfile: Dockerfile
+    environment:
+      PORT: "8080"
+      PYTHON_AGENT_URL: http://service-python:8080
+      RUST_GUARDRAIL_URL: http://service-rust:8080
+    ports:
+      - "8084:8080"
+    depends_on:
+      - service-python
+      - service-rust
+      - otel-collector
+
+  app-web:
+    profiles: ["services"]
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    depends_on:
+      - service-node
+
+configs:
+  otel_collector_config:
+    content: |
+      receivers:
+        otlp:
+          protocols:
+            grpc:
+              endpoint: 0.0.0.0:4317
+            http:
+              endpoint: 0.0.0.0:4318
+      processors:
+        batch: {}
+      exporters:
+        otlp/jaeger:
+          endpoint: jaeger:4317
+          tls:
+            insecure: true
+        debug:
+          verbosity: basic
+      service:
+        pipelines:
+          traces:
+            receivers: [otlp]
+            processors: [batch]
+            exporters: [otlp/jaeger, debug]
+
+volumes:
+  ivaldi-pgdata:

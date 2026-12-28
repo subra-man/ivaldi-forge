@@ -1,0 +1,126 @@
+{{- if .Values.otelCollector.enabled }}
+{{- $fullname := include "ivaldi.workloadName" (dict "root" . "name" .Values.otelCollector.name) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-config
+  labels:
+    {{- include "ivaldi.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:{{ .Values.otelCollector.healthPort }}
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:{{ .Values.otelCollector.grpcPort }}
+          http:
+            endpoint: 0.0.0.0:{{ .Values.otelCollector.httpPort }}
+    processors:
+      batch: {}
+    exporters:
+      debug:
+        verbosity: {{ .Values.otelCollector.exporters.debugVerbosity }}
+      {{- if .Values.otelCollector.exporters.otlpEndpoint }}
+      otlp:
+        endpoint: {{ .Values.otelCollector.exporters.otlpEndpoint | quote }}
+      {{- end }}
+    service:
+      extensions: [health_check]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [debug{{- if .Values.otelCollector.exporters.otlpEndpoint }}, otlp{{- end }}]
+        metrics:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [debug{{- if .Values.otelCollector.exporters.otlpEndpoint }}, otlp{{- end }}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "ivaldi.labels" . | nindent 4 }}
+    {{- include "ivaldi.selectorLabels" (dict "root" . "name" .Values.otelCollector.name) | nindent 4 }}
+spec:
+  replicas: {{ .Values.otelCollector.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "ivaldi.selectorLabels" (dict "root" . "name" .Values.otelCollector.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ivaldi.labels" . | nindent 8 }}
+        {{- include "ivaldi.selectorLabels" (dict "root" . "name" .Values.otelCollector.name) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "ivaldi.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: otel-collector
+          image: "{{ .Values.otelCollector.image.repository }}:{{ .Values.otelCollector.image.tag }}"
+          imagePullPolicy: {{ .Values.otelCollector.image.pullPolicy }}
+          args:
+            - "--config=/etc/otel/config.yaml"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: otlp-grpc
+              containerPort: {{ .Values.otelCollector.grpcPort }}
+            - name: otlp-http
+              containerPort: {{ .Values.otelCollector.httpPort }}
+            - name: health
+              containerPort: {{ .Values.otelCollector.healthPort }}
+          livenessProbe:
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.otelCollector.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.otelCollector.name }}
+  labels:
+    {{- include "ivaldi.labels" . | nindent 4 }}
+    {{- include "ivaldi.selectorLabels" (dict "root" . "name" .Values.otelCollector.name) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "ivaldi.selectorLabels" (dict "root" . "name" .Values.otelCollector.name) | nindent 4 }}
+  ports:
+    - name: otlp-grpc
+      port: {{ .Values.otelCollector.grpcPort }}
+      targetPort: otlp-grpc
+    - name: otlp-http
+      port: {{ .Values.otelCollector.httpPort }}
+      targetPort: otlp-http
+{{- end }}

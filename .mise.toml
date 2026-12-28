@@ -1,0 +1,10 @@
+# Polyglot toolchain pins for Ivaldi Forge (use `mise install`)
+[tools]
+java = "temurin-21"
+python = "3.12"
+uv = "latest"
+rust = "1.85"
+node = "22"
+terraform = "1.10"
+helm = "3.17"
+xcodegen = "latest"

@@ -1,0 +1,13 @@
+# Default owner for Ivaldi Forge template
+* @subra-man
+
+# Scoped governance and security-critical paths
+/AGENTS.md @subra-man
+/CLAUDE.md @subra-man
+/.agents/ @subra-man
+/.githooks/ @subra-man
+/.github/ @subra-man
+/contracts/ @subra-man
+/evals/ @subra-man
+/infra/ @subra-man
+/scripts/ @subra-man

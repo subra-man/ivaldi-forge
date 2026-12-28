@@ -1,0 +1,39 @@
+{{- if .Values.ingress.enabled }}
+{{- $root := . -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "ivaldi.fullname" . }}
+  labels:
+    {{- include "ivaldi.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          {{- $svcCfg := index $root.Values.workloads .service }}
+          {{- if and $svcCfg $svcCfg.enabled }}
+          - path: {{ .path }}
+            pathType: {{ default "Prefix" .pathType }}
+            backend:
+              service:
+                name: {{ include "ivaldi.workloadName" (dict "root" $root "name" $svcCfg.name) }}
+                port:
+                  number: {{ default 8080 $svcCfg.port }}
+          {{- end }}
+          {{- end }}
+    {{- end }}
+{{- end }}

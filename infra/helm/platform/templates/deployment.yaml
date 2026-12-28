@@ -1,0 +1,102 @@
+{{- $root := . -}}
+{{- range $key, $cfg := .Values.workloads }}
+{{- if $cfg.enabled }}
+{{- $fullname := include "ivaldi.workloadName" (dict "root" $root "name" $cfg.name) }}
+{{- $port := default 8080 $cfg.port }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "ivaldi.labels" $root | nindent 4 }}
+    {{- include "ivaldi.selectorLabels" (dict "root" $root "name" $cfg.name) | nindent 4 }}
+spec:
+  {{- if not $cfg.hpa.enabled }}
+  replicas: {{ default 1 $cfg.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "ivaldi.selectorLabels" (dict "root" $root "name" $cfg.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ivaldi.labels" $root | nindent 8 }}
+        {{- include "ivaldi.selectorLabels" (dict "root" $root "name" $cfg.name) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "ivaldi.serviceAccountName" $root }}
+      automountServiceAccountToken: {{ $root.Values.serviceAccount.automountServiceAccountToken }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      {{- with $root.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $cfg.name }}
+          image: {{ include "ivaldi.image" (dict "root" $root "cfg" $cfg) | quote }}
+          imagePullPolicy: {{ $root.Values.global.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: {{ $root.Values.containerSecurityContext.allowPrivilegeEscalation }}
+            readOnlyRootFilesystem: {{ if hasKey $cfg "readOnlyRootFilesystem" }}{{ $cfg.readOnlyRootFilesystem }}{{ else }}{{ $root.Values.containerSecurityContext.readOnlyRootFilesystem }}{{ end }}
+            runAsNonRoot: {{ $root.Values.containerSecurityContext.runAsNonRoot }}
+            runAsUser: {{ $root.Values.containerSecurityContext.runAsUser }}
+            runAsGroup: {{ $root.Values.containerSecurityContext.runAsGroup }}
+            capabilities:
+              {{- toYaml $root.Values.containerSecurityContext.capabilities | nindent 14 }}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+              protocol: TCP
+          env:
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ $root.Values.global.otelEndpoint | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ $cfg.name | quote }}
+            - name: COMMIT_SHA
+              value: {{ include "ivaldi.shortSha" $root | quote }}
+            {{- with $root.Values.global.commonEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- with $cfg.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: {{ default "/health" $cfg.probes.livenessPath }}
+              port: http
+            initialDelaySeconds: {{ default 5 $cfg.probes.initialDelaySeconds }}
+            periodSeconds: {{ default 10 $cfg.probes.periodSeconds }}
+            timeoutSeconds: {{ default 3 $cfg.probes.timeoutSeconds }}
+            failureThreshold: {{ default 3 $cfg.probes.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ default "/ready" $cfg.probes.readinessPath }}
+              port: http
+            initialDelaySeconds: {{ default 3 $cfg.probes.initialDelaySeconds }}
+            periodSeconds: {{ default 10 $cfg.probes.periodSeconds }}
+            timeoutSeconds: {{ default 3 $cfg.probes.timeoutSeconds }}
+            failureThreshold: {{ default 3 $cfg.probes.failureThreshold }}
+          resources:
+            {{- toYaml $cfg.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if eq $key "webConsole" }}
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            - name: nginx-run
+              mountPath: /var/run
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if eq $key "webConsole" }}
+        - name: nginx-cache
+          emptyDir: {}
+        - name: nginx-run
+          emptyDir: {}
+        {{- end }}
+{{- end }}
+{{- end }}

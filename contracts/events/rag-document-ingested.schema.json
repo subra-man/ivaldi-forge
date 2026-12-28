@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ivaldi-forge.dev/contracts/events/rag-document-ingested.schema.json",
+  "title": "RAG Document Ingested Event Payload (rag.document.ingested.v1)",
+  "description": "Payload schema emitted on the asynchronous ingestion plane after chunking, ACL metadata attachment, and embedding persistence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "document_id",
+    "tenant_id",
+    "allowed_principals",
+    "chunk_count",
+    "embedding_model",
+    "ingested_at"
+  ],
+  "properties": {
+    "document_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "allowed_principals": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "chunk_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "embedding_model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ingested_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

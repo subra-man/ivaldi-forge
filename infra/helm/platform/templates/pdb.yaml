@@ -1,0 +1,19 @@
+{{- $root := . -}}
+{{- range $key, $cfg := .Values.workloads }}
+{{- if and $cfg.enabled $cfg.pdb.enabled }}
+{{- $fullname := include "ivaldi.workloadName" (dict "root" $root "name" $cfg.name) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "ivaldi.labels" $root | nindent 4 }}
+    {{- include "ivaldi.selectorLabels" (dict "root" $root "name" $cfg.name) | nindent 4 }}
+spec:
+  minAvailable: {{ default 1 $cfg.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "ivaldi.selectorLabels" (dict "root" $root "name" $cfg.name) | nindent 6 }}
+{{- end }}
+{{- end }}

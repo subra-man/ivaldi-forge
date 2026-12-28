@@ -1,0 +1,45 @@
+{
+  "name": "search_knowledge_base",
+  "description": "Search tenant-isolated knowledge chunks with ACL pre-filtering and hybrid RRF scoring, returning grounded citations.",
+  "version": "1.0.0",
+  "schema_sha256": "5f9aadfbc5a7393eb574224db4c770a26b30427bcb3f875c2a9d11835c6186b0",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["query", "tenant_id", "principal_ids"],
+    "properties": {
+      "principal_ids": {
+        "type": "array",
+        "description": "Caller principal identifiers enforced prior to retrieval scoring.",
+        "minItems": 1,
+        "items": {
+          "type": "string"
+        }
+      },
+      "query": {
+        "type": "string",
+        "description": "Natural-language question or exact identifier to retrieve.",
+        "minLength": 1
+      },
+      "rrf_k": {
+        "type": "integer",
+        "description": "Reciprocal Rank Fusion constant k.",
+        "default": 60,
+        "minimum": 1,
+        "maximum": 200
+      },
+      "tenant_id": {
+        "type": "string",
+        "description": "Tenant isolation boundary identifier.",
+        "minLength": 1
+      },
+      "top_k": {
+        "type": "integer",
+        "description": "Maximum number of reranked citations to return.",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 20
+      }
+    }
+  }
+}

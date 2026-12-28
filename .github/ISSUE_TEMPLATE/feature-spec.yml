@@ -1,0 +1,49 @@
+name: Feature Spec
+description: Propose a new feature or architectural enhancement using the spec-to-pr workflow.
+title: "[spec] "
+labels: ["spec", "enhancement"]
+body:
+  - type: input
+    id: slug
+    attributes:
+      label: Spec Slug
+      description: Lowercase hyphenated identifier for specs/active/<slug>.md
+      placeholder: hybrid-reranker-cache
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem & Goal
+      description: What problem does this solve and what concrete outcome is required?
+    validations:
+      required: true
+  - type: textarea
+    id: contracts
+    attributes:
+      label: Contract Changes (contracts/ first)
+      description: OpenAPI 3.1 endpoints, CloudEvents 1.0 schemas, or A2A card updates.
+    validations:
+      required: false
+  - type: checkboxes
+    id: stacks
+    attributes:
+      label: Affected Stacks
+      options:
+        - label: contracts/
+        - label: evals/
+        - label: services/python
+        - label: services/rust
+        - label: services/java-quarkus
+        - label: services/node
+        - label: apps/web
+        - label: apps/android
+        - label: apps/ios
+        - label: infra/ (Terraform / Helm)
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria & Permanent Tests
+      description: List testable criteria, edge cases, and required CI verification.
+    validations:
+      required: true

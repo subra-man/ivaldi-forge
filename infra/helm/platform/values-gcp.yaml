@@ -1,0 +1,67 @@
+# GCP GKE Autopilot environment overrides (Artifact Registry, Workload Identity, GKE Ingress, Cloud SQL pgvector, Pub/Sub).
+
+global:
+  cloud: gcp
+  environment: prod
+  shortSha: "000000000000"
+  # Replace with: <REGION>-docker.pkg.dev/<PROJECT_ID>/ivaldi-forge
+  imageRegistry: "us-central1-docker.pkg.dev/replace-with-project-id/ivaldi-forge"
+  imagePullPolicy: IfNotPresent
+  imageTag: "0.1.0"
+  otelEndpoint: "http://otel-collector:4317"
+  commonEnv:
+    - name: CLOUD_PROVIDER
+      value: "gcp"
+    - name: VECTOR_DB_SECRET_ID
+      value: "projects/replace-with-project-id/secrets/ivaldi-forge-pgvector"
+    - name: EVENT_BUS_PUBSUB_TOPIC
+      value: "projects/replace-with-project-id/topics/ivaldi-forge-events"
+    - name: EVENT_BUS_PUBSUB_SUBSCRIPTION
+      value: "projects/replace-with-project-id/subscriptions/ivaldi-forge-events-sub"
+
+serviceAccount:
+  create: true
+  annotations:
+    iam.gke.io/gcp-service-account: "ivaldi-forge-workload@replace-with-project-id.iam.gserviceaccount.com"
+
+networkPolicy:
+  enabled: true
+
+ingress:
+  enabled: true
+  className: gce
+  annotations:
+    kubernetes.io/ingress.class: gce
+    networking.gke.io/managed-certificates: "ivaldi-forge-cert"
+  hosts:
+    - host: ivaldi.gcp.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: webConsole
+        - path: /v1/agent
+          pathType: Prefix
+          service: nodeGateway
+        - path: /v1/rag
+          pathType: Prefix
+          service: pythonAgent
+
+workloads:
+  pythonAgent:
+    env:
+      - name: PORT
+        value: "8080"
+      - name: PYTHONDONTWRITEBYTECODE
+        value: "1"
+      - name: VECTOR_STORE_BACKEND
+        value: "cloudsql-pgvector"
+      - name: EVENT_BUS_BACKEND
+        value: "gcp-pubsub"
+  javaDomain:
+    env:
+      - name: QUARKUS_HTTP_PORT
+        value: "8080"
+      - name: EVENT_BUS_BACKEND
+        value: "gcp-pubsub"
+      - name: DATABASE_SECRET_ID
+        value: "projects/replace-with-project-id/secrets/ivaldi-forge-pgvector"

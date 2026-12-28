@@ -1,0 +1,22 @@
+{
+  "name": "ivaldi-forge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Ivaldi Forge — Product-Agnostic Polyglot Agentic SDLC, Hybrid RAG & Multi-Cloud Monorepo Template",
+  "workspaces": [
+    "apps/web",
+    "services/node"
+  ],
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "verify": "bash scripts/verify-all.sh",
+    "verify:changed": "bash scripts/verify-all.sh --changed",
+    "verify:docker": "bash scripts/verify-all.sh --docker"
+  },
+  "license": "MIT"
+}

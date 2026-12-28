@@ -1,0 +1,71 @@
+# AWS EKS environment overrides (ECR, Pod Identity / IRSA, ALB Ingress, RDS pgvector, SQS).
+
+global:
+  cloud: aws
+  environment: prod
+  shortSha: "000000000000"
+  # Replace with: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/ivaldi-forge
+  imageRegistry: "000000000000.dkr.ecr.us-east-1.amazonaws.com/ivaldi-forge"
+  imagePullPolicy: IfNotPresent
+  imageTag: "0.1.0"
+  otelEndpoint: "http://otel-collector:4317"
+  commonEnv:
+    - name: CLOUD_PROVIDER
+      value: "aws"
+    - name: VECTOR_DB_SECRET_ARN
+      value: "arn:aws:secretsmanager:us-east-1:000000000000:secret:ivaldi-forge/pgvector-placeholder"
+    - name: EVENT_BUS_SQS_URL
+      value: "https://sqs.us-east-1.amazonaws.com/000000000000/ivaldi-forge-events"
+    - name: EVENT_BUS_DLQ_URL
+      value: "https://sqs.us-east-1.amazonaws.com/000000000000/ivaldi-forge-events-dlq"
+
+serviceAccount:
+  create: true
+  # EKS IRSA annotation (alternative: EKS Pod Identity Association on the cluster).
+  annotations:
+    eks.amazonaws.com/role-arn: "arn:aws:iam::000000000000:role/ivaldi-forge-workload-role"
+
+networkPolicy:
+  enabled: true
+
+ingress:
+  enabled: true
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+  hosts:
+    - host: ivaldi.aws.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: webConsole
+        - path: /v1/agent
+          pathType: Prefix
+          service: nodeGateway
+        - path: /v1/rag
+          pathType: Prefix
+          service: pythonAgent
+
+workloads:
+  pythonAgent:
+    env:
+      - name: PORT
+        value: "8080"
+      - name: PYTHONDONTWRITEBYTECODE
+        value: "1"
+      - name: VECTOR_STORE_BACKEND
+        value: "rds-pgvector"
+      - name: EVENT_BUS_BACKEND
+        value: "aws-sqs"
+  javaDomain:
+    env:
+      - name: QUARKUS_HTTP_PORT
+        value: "8080"
+      - name: EVENT_BUS_BACKEND
+        value: "aws-sqs"
+      - name: DATABASE_SECRET_ARN
+        value: "arn:aws:secretsmanager:us-east-1:000000000000:secret:ivaldi-forge/pgvector-placeholder"

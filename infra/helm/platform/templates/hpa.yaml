@@ -1,0 +1,28 @@
+{{- $root := . -}}
+{{- range $key, $cfg := .Values.workloads }}
+{{- if and $cfg.enabled $cfg.hpa.enabled }}
+{{- $fullname := include "ivaldi.workloadName" (dict "root" $root "name" $cfg.name) }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "ivaldi.labels" $root | nindent 4 }}
+    {{- include "ivaldi.selectorLabels" (dict "root" $root "name" $cfg.name) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fullname }}
+  minReplicas: {{ default 2 $cfg.hpa.minReplicas }}
+  maxReplicas: {{ default 10 $cfg.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ default 70 $cfg.hpa.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- end }}

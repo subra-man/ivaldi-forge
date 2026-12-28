@@ -1,0 +1,24 @@
+{{- $root := . -}}
+{{- range $key, $cfg := .Values.workloads }}
+{{- if $cfg.enabled }}
+{{- $fullname := include "ivaldi.workloadName" (dict "root" $root "name" $cfg.name) }}
+{{- $port := default 8080 $cfg.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "ivaldi.labels" $root | nindent 4 }}
+    {{- include "ivaldi.selectorLabels" (dict "root" $root "name" $cfg.name) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "ivaldi.selectorLabels" (dict "root" $root "name" $cfg.name) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- end }}

@@ -1,0 +1,466 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Governance, Contracts, Evals & Prune Dry-Run
+  # ---------------------------------------------------------------------------
+  gov-and-contracts:
+    name: gov-and-contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify pre-tool guardrail hook tests
+        run: |
+          if [ -f .agents/hooks/pre-tool-guard.test.mjs ]; then
+            node --test .agents/hooks/pre-tool-guard.test.mjs
+          else
+            echo "Guardrail test file absent — skipping"
+          fi
+
+      - name: Syntax-check shell scripts and git hooks
+        run: |
+          bash -n scripts/*.sh .githooks/*
+
+      - name: Validate contracts and run contract tests
+        run: |
+          if [ -f contracts/validate-contracts.mjs ]; then
+            node --test contracts/validate-contracts.test.mjs && node contracts/validate-contracts.mjs
+          else
+            echo "contracts/ pruned — skipping"
+          fi
+
+      - name: Run deterministic eval suite and offline eval gate
+        run: |
+          if [ -f evals/run_evals.py ]; then
+            python3 -m unittest discover -s evals -p 'test_*.py' && python3 evals/run_evals.py
+          else
+            echo "evals/ pruned — skipping"
+          fi
+
+      - name: Upload eval report artifact
+        if: always() && hashFiles('evals/latest-report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: evals/latest-report.json
+          retention-days: 14
+
+      - name: Dry-run init-project.sh pruning in isolated /tmp copy
+        run: |
+          if [ ! -f scripts/init-project.sh ]; then
+            echo "scripts/init-project.sh absent — skipping"
+            exit 0
+          fi
+          TMP_DIR="$(mktemp -d /tmp/ivaldi-prune-XXXXXX)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          cp -R . "$TMP_DIR/repo"
+          rm -rf "$TMP_DIR/repo/.git" "$TMP_DIR/repo/node_modules"
+          cd "$TMP_DIR/repo"
+          bash scripts/init-project.sh --name prune-smoke --keep services/python,apps/web,infra/terraform/gcp --compute serverless
+          test -d services/python
+          test -d apps/web
+          test ! -d services/rust
+          test ! -d apps/ios
+          echo "Prune smoke test passed"
+
+  # ---------------------------------------------------------------------------
+  # Backend Services (prune-safe)
+  # ---------------------------------------------------------------------------
+  svc-node:
+    name: svc-node
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check stack presence
+        id: check
+        run: |
+          if [ ! -d services/node ]; then
+            echo "Stack pruned — skipping"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.present == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install, lint, typecheck, build, and test @ivaldi/node-gateway
+        if: steps.check.outputs.present == 'true'
+        run: |
+          npm ci
+          npm --workspace @ivaldi/node-gateway run lint
+          npm --workspace @ivaldi/node-gateway run typecheck
+          npm --workspace @ivaldi/node-gateway run build
+          npm --workspace @ivaldi/node-gateway run test
+
+  svc-python:
+    name: svc-python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check stack presence
+        id: check
+        run: |
+          if [ ! -d services/python ]; then
+            echo "Stack pruned — skipping"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.present == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Run Python service unit tests
+        if: steps.check.outputs.present == 'true'
+        run: |
+          PYTHONPATH=services/python/src python -m unittest discover -s services/python/tests -v
+
+  svc-rust:
+    name: svc-rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check stack presence
+        id: check
+        run: |
+          if [ ! -d services/rust ]; then
+            echo "Stack pruned — skipping"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Rust toolchain
+        if: steps.check.outputs.present == 'true'
+        run: |
+          rustup toolchain install 1.85 --profile minimal --component rustfmt,clippy
+          rustup default 1.85
+
+      - name: Check and test Rust guardrail service
+        if: steps.check.outputs.present == 'true'
+        working-directory: services/rust
+        run: |
+          cargo check
+          cargo test
+
+  svc-java-quarkus:
+    name: svc-java-quarkus
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check stack presence
+        id: check
+        run: |
+          if [ ! -d services/java-quarkus ]; then
+            echo "Stack pruned — skipping"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.present == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run Maven Quarkus tests
+        if: steps.check.outputs.present == 'true'
+        working-directory: services/java-quarkus
+        run: mvn -B test
+
+  # ---------------------------------------------------------------------------
+  # Client Applications (prune-safe)
+  # ---------------------------------------------------------------------------
+  app-web:
+    name: app-web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check stack presence
+        id: check
+        run: |
+          if [ ! -d apps/web ]; then
+            echo "Stack pruned — skipping"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.present == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Lint, typecheck, test, and build @ivaldi/web
+        if: steps.check.outputs.present == 'true'
+        run: |
+          npm ci
+          npm --workspace @ivaldi/web run lint
+          npm --workspace @ivaldi/web run typecheck
+          npm --workspace @ivaldi/web run test
+          npm --workspace @ivaldi/web run build
+
+      - name: Install Playwright Chromium and run E2E smoke test
+        if: steps.check.outputs.present == 'true'
+        run: |
+          if [ ! -f apps/web/tests/e2e.mjs ]; then
+            echo "No Playwright E2E script found — skipping"
+            exit 0
+          fi
+          npx playwright-core install chromium
+          npx playwright-core install-deps chromium || true
+          npm --workspace @ivaldi/web run preview -- --host 127.0.0.1 --port 4173 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          E2E_URL=http://127.0.0.1:4173/ npm --workspace @ivaldi/web run test:e2e
+
+  app-android:
+    name: app-android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check stack presence
+        id: check
+        run: |
+          if [ ! -d apps/android ]; then
+            echo "Stack pruned — skipping"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "present=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.present == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Run Android :core unit tests
+        if: steps.check.outputs.present == 'true'
+        working-directory: apps/android
+        run: ./gradlew :core:test --no-daemon
+
+  app-ios:
+    name: app-ios
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check stack presence and run Swift tests
+        run: |
+          if [ ! -d apps/ios ]; then
+            echo "Stack pruned — skipping"
+            exit 0
+          fi
+          cd apps/ios
+          swift test
+
+  # ---------------------------------------------------------------------------
+  # Infrastructure & Container Smoke Tests (prune-safe)
+  # ---------------------------------------------------------------------------
+  infra-terraform-helm:
+    name: infra-terraform-helm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Terraform formatting and roots
+        run: |
+          if [ ! -d infra/terraform ]; then
+            echo "infra/terraform pruned — skipping"
+            exit 0
+          fi
+          docker run --rm -v "$PWD/infra/terraform:/tf" hashicorp/terraform:1.10 fmt -check -recursive /tf
+          for cloud in aws gcp; do
+            if [ -d "infra/terraform/$cloud" ]; then
+              echo "Validating Terraform root: $cloud"
+              docker run --rm \
+                --entrypoint sh \
+                -v "$PWD/infra/terraform:/tf" \
+                -v ivaldi-tf-plugins:/root/.terraform.d/plugin-cache \
+                -e TF_PLUGIN_CACHE_DIR=/root/.terraform.d/plugin-cache \
+                -w "/tf/$cloud" \
+                hashicorp/terraform:1.10 \
+                -c "terraform init -backend=false && terraform validate"
+            else
+              echo "infra/terraform/$cloud pruned — skipping"
+            fi
+          done
+
+      - name: Lint and render Helm chart across all overlays
+        run: |
+          if [ ! -d infra/helm/platform ]; then
+            echo "infra/helm/platform pruned — skipping"
+            exit 0
+          fi
+          docker run --rm \
+            --entrypoint sh \
+            -v "$PWD/infra/helm:/apps" \
+            -w /apps \
+            alpine/helm:3.17 \
+            -c "helm lint platform && helm template ivaldi platform -f platform/values-local.yaml > /dev/null && helm template ivaldi platform -f platform/values-aws.yaml > /dev/null && helm template ivaldi platform -f platform/values-gcp.yaml > /dev/null"
+
+  containers-smoke:
+    name: containers-smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and smoke-test container images (/health and /ready)
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:12}"
+          TARGETS="services/python:python-agent services/rust:rust-guardrail services/java-quarkus:java-domain services/node:node-gateway apps/web:web-console"
+          BUILT=0
+          for entry in $TARGETS; do
+            dir="${entry%%:*}"
+            name="${entry##*:}"
+            if [ ! -d "$dir" ] || [ ! -f "$dir/Dockerfile" ]; then
+              echo "$dir pruned or missing Dockerfile — skipping"
+              continue
+            fi
+            BUILT=$((BUILT + 1))
+            image="ivaldi-ci/${name}:${SHORT_SHA}"
+            echo "=== Building $image from $dir ==="
+            docker build -t "$image" "$dir"
+            cid="$(docker run -d --rm -p 0:8080 "$image")"
+            host_port="$(docker port "$cid" 8080/tcp | head -n 1 | awk -F: '{print $NF}')"
+            ok=0
+            for i in $(seq 1 30); do
+              h="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${host_port}/health" || true)"
+              r="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${host_port}/ready" || true)"
+              if [ "$h" = "200" ] && [ "$r" = "200" ]; then
+                echo "PASS $name: /health=$h /ready=$r"
+                ok=1
+                break
+              fi
+              sleep 1
+            done
+            docker logs "$cid" || true
+            docker stop "$cid" >/dev/null 2>&1 || true
+            if [ "$ok" -ne 1 ]; then
+              echo "FAIL $name did not return 200 on /health and /ready"
+              exit 1
+            fi
+          done
+          echo "Smoke-tested $BUILT container image(s)."
+
+  # ---------------------------------------------------------------------------
+  # EXACT 4 Required Branch-Protection Aggregate Gate Jobs
+  # ---------------------------------------------------------------------------
+  governance-contracts-evals:
+    name: governance-contracts-evals
+    if: always()
+    needs: [gov-and-contracts]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check aggregate status
+        env:
+          RESULTS_JSON: ${{ toJSON(needs.*.result) }}
+        run: |
+          node -e '
+            const results = JSON.parse(process.env.RESULTS_JSON);
+            console.log("Upstream results:", results);
+            if (results.some((r) => r === "failure" || r === "cancelled")) {
+              process.exit(1);
+            }
+          '
+
+  verify-services:
+    name: verify-services
+    if: always()
+    needs: [svc-node, svc-python, svc-rust, svc-java-quarkus]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check aggregate status
+        env:
+          RESULTS_JSON: ${{ toJSON(needs.*.result) }}
+        run: |
+          node -e '
+            const results = JSON.parse(process.env.RESULTS_JSON);
+            console.log("Upstream results:", results);
+            if (results.some((r) => r === "failure" || r === "cancelled")) {
+              process.exit(1);
+            }
+          '
+
+  verify-apps:
+    name: verify-apps
+    if: always()
+    needs: [app-web, app-android, app-ios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check aggregate status
+        env:
+          RESULTS_JSON: ${{ toJSON(needs.*.result) }}
+        run: |
+          node -e '
+            const results = JSON.parse(process.env.RESULTS_JSON);
+            console.log("Upstream results:", results);
+            if (results.some((r) => r === "failure" || r === "cancelled")) {
+              process.exit(1);
+            }
+          '
+
+  verify-infra-containers:
+    name: verify-infra-containers
+    if: always()
+    needs: [infra-terraform-helm, containers-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check aggregate status
+        env:
+          RESULTS_JSON: ${{ toJSON(needs.*.result) }}
+        run: |
+          node -e '
+            const results = JSON.parse(process.env.RESULTS_JSON);
+            console.log("Upstream results:", results);
+            if (results.some((r) => r === "failure" || r === "cancelled")) {
+              process.exit(1);
+            }
+          '

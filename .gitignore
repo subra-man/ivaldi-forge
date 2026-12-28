@@ -1,0 +1,55 @@
+# Dependencies & virtualenvs
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Build outputs
+dist/
+build/
+out/
+target/
+.gradle/
+.build/
+DerivedData/
+*.xcresult
+*.apk
+*.aab
+*.ipa
+
+# Infrastructure & secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfstate*
+*.tfvars
+!*.tfvars.example
+.env
+.env*
+!.env.example
+!.env.sample
+!.env.template
+*service-account*.json
+application_default_credentials.json
+*.pem
+id_rsa
+id_ed25519
+kubeconfig
+
+# Local agentic tooling & reports
+.worktrees/
+evals/latest-report.json
+coverage/
+playwright-report/
+test-results/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/*.log

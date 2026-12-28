@@ -1,0 +1,23 @@
+Ivaldi Forge platform chart deployed!
+
+Release:      {{ .Release.Name }}
+Namespace:    {{ .Release.Namespace }}
+Cloud:        {{ .Values.global.cloud }}
+Environment:  {{ .Values.global.environment }}
+Commit SHA:   {{ include "ivaldi.shortSha" . }}
+
+Enabled Workloads (all non-root UID 10001 on :8080, probes /health & /ready):
+{{- range $key, $cfg := .Values.workloads }}
+{{- if $cfg.enabled }}
+  - {{ include "ivaldi.workloadName" (dict "root" $ "name" $cfg.name) }} -> {{ include "ivaldi.image" (dict "root" $ "cfg" $cfg) }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.otelCollector.enabled }}
+OTel Collector:
+  - gRPC: {{ .Values.otelCollector.name }}:{{ .Values.otelCollector.grpcPort }}
+  - HTTP: {{ .Values.otelCollector.name }}:{{ .Values.otelCollector.httpPort }}
+{{- end }}
+
+Verify rollout:
+  kubectl -n {{ .Release.Namespace }} get pods,svc,hpa,pdb -l app.kubernetes.io/instance={{ .Release.Name }}

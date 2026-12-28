@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Agentic SDLC Handbook
+    url: https://github.com/subra-man/ivaldi-forge/blob/main/docs/architecture/agentic-sdlc-handbook.md
+    about: Read the 6-layer harness and spec-to-pr workflow before opening a spec.
+  - name: Agents & Hybrid RAG Blueprint
+    url: https://github.com/subra-man/ivaldi-forge/blob/main/docs/architecture/agents-and-rag-blueprint.md
+    about: Review MCP, A2A, pre-scoring ACL, and deterministic eval gate rules.

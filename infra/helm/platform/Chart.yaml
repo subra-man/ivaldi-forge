@@ -1,0 +1,16 @@
+apiVersion: v2
+name: ivaldi-platform
+description: Unified cloud-agnostic Kubernetes umbrella chart for Ivaldi Forge polyglot services, web console, and OTel collector.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - ivaldi-forge
+  - polyglot
+  - agentic
+  - rag
+  - opentelemetry
+  - eks
+  - gke
+maintainers:
+  - name: Ivaldi Forge Platform Team

@@ -1,0 +1,257 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target deployment environment"
+        required: false
+        default: "prod"
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy-aws:
+    name: deploy-aws
+    needs: [ci]
+    if: vars.ENABLE_AWS_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      AWS_ECR_PREFIX: ${{ vars.AWS_ECR_PREFIX }}
+      AWS_EKS_CLUSTER: ${{ vars.AWS_EKS_CLUSTER }}
+      AWS_ECS_CLUSTER: ${{ vars.AWS_ECS_CLUSTER }}
+      AWS_ECS_SERVICE: ${{ vars.AWS_ECS_SERVICE }}
+      AWS_ECS_HEALTH_URL: ${{ vars.AWS_ECS_HEALTH_URL }}
+      DEPLOY_ENV: ${{ inputs.environment || 'prod' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push images to ECR (12-char SHORT_SHA)
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:12}"
+          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+          TARGETS="services/node:node-gateway services/python:python-agent services/rust:rust-guardrail services/java-quarkus:java-domain apps/web:web-console"
+          for entry in $TARGETS; do
+            dir="${entry%%:*}"
+            name="${entry##*:}"
+            if [ ! -d "$dir" ] || [ ! -f "$dir/Dockerfile" ]; then
+              echo "Skipping absent target: $dir"
+              continue
+            fi
+            repo="${AWS_ECR_PREFIX:-ivaldi-forge}/${name}"
+            image="${REGISTRY}/${repo}:${SHORT_SHA}"
+            echo "Building and pushing $image"
+            docker build -t "$image" "$dir"
+            docker push "$image"
+          done
+
+      - name: Deploy to EKS via Helm (--atomic --wait)
+        if: env.AWS_EKS_CLUSTER != ''
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          aws eks update-kubeconfig --region "$AWS_REGION" --name "$AWS_EKS_CLUSTER"
+          docker run --rm \
+            -v "$PWD/infra/helm:/apps" \
+            -v "$HOME/.kube:/root/.kube:ro" \
+            -w /apps \
+            alpine/helm:3.17 \
+            upgrade --install ivaldi platform \
+            -f platform/values-aws.yaml \
+            --set "global.imageRegistry=${REGISTRY}/${AWS_ECR_PREFIX:-ivaldi-forge}" \
+            --set "global.imageTag=${SHORT_SHA}" \
+            --set "global.shortSha=${SHORT_SHA}" \
+            --set "global.environment=${DEPLOY_ENV}" \
+            --atomic --wait --timeout 5m
+
+      - name: Rollout and verify ECS Fargate health
+        if: env.AWS_ECS_CLUSTER != '' && env.AWS_ECS_SERVICE != ''
+        run: |
+          aws ecs update-service \
+            --cluster "$AWS_ECS_CLUSTER" \
+            --service "$AWS_ECS_SERVICE" \
+            --force-new-deployment \
+            --region "$AWS_REGION"
+          aws ecs wait services-stable \
+            --cluster "$AWS_ECS_CLUSTER" \
+            --services "$AWS_ECS_SERVICE" \
+            --region "$AWS_REGION"
+          if [ -n "$AWS_ECS_HEALTH_URL" ]; then
+            curl -fsS "${AWS_ECS_HEALTH_URL%/}/health"
+          fi
+
+  deploy-gcp:
+    name: deploy-gcp
+    needs: [ci]
+    if: vars.ENABLE_GCP_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      GCP_DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
+      GCP_AR_REPO: ${{ vars.GCP_AR_REPO || 'ivaldi-forge' }}
+      GCP_GKE_CLUSTER: ${{ vars.GCP_GKE_CLUSTER }}
+      GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+      DEPLOY_ENV: ${{ inputs.environment || 'prod' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud via WIF
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_DEPLOY_SA }}
+
+      - name: Set up gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push images to Artifact Registry (12-char SHORT_SHA)
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:12}"
+          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+          REGISTRY="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GCP_AR_REPO}"
+          echo "GCP_REGISTRY=${REGISTRY}" >> "$GITHUB_ENV"
+          gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+          TARGETS="services/node:node-gateway services/python:python-agent services/rust:rust-guardrail services/java-quarkus:java-domain apps/web:web-console"
+          for entry in $TARGETS; do
+            dir="${entry%%:*}"
+            name="${entry##*:}"
+            if [ ! -d "$dir" ] || [ ! -f "$dir/Dockerfile" ]; then
+              echo "Skipping absent target: $dir"
+              continue
+            fi
+            image="${REGISTRY}/${name}:${SHORT_SHA}"
+            echo "Building and pushing $image"
+            docker build -t "$image" "$dir"
+            docker push "$image"
+          done
+
+      - name: Deploy to GKE via Helm (--atomic --wait)
+        if: env.GCP_GKE_CLUSTER != ''
+        run: |
+          gcloud container clusters get-credentials "$GCP_GKE_CLUSTER" \
+            --region "$GCP_REGION" \
+            --project "$GCP_PROJECT_ID"
+          docker run --rm \
+            -v "$PWD/infra/helm:/apps" \
+            -v "$HOME/.kube:/root/.kube:ro" \
+            -w /apps \
+            alpine/helm:3.17 \
+            upgrade --install ivaldi platform \
+            -f platform/values-gcp.yaml \
+            --set "global.imageRegistry=${GCP_REGISTRY}" \
+            --set "global.imageTag=${SHORT_SHA}" \
+            --set "global.shortSha=${SHORT_SHA}" \
+            --set "global.environment=${DEPLOY_ENV}" \
+            --atomic --wait --timeout 5m
+
+      - name: Deploy Cloud Run v2 candidate, smoke-test /health, and promote
+        if: env.GCP_CLOUD_RUN_SERVICE != ''
+        run: |
+          IMAGE="${GCP_REGISTRY}/node-gateway:${SHORT_SHA}"
+          gcloud run deploy "$GCP_CLOUD_RUN_SERVICE" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --image "$IMAGE" \
+            --port 8080 \
+            --update-labels "commit-sha=${SHORT_SHA},environment=${DEPLOY_ENV}" \
+            --no-traffic \
+            --tag candidate \
+            --quiet
+          CANDIDATE_URL="$(gcloud run services describe "$GCP_CLOUD_RUN_SERVICE" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --format='value(status.traffic.filter(tag=candidate).url)')"
+          if [ -z "$CANDIDATE_URL" ]; then
+            CANDIDATE_URL="$(gcloud run services describe "$GCP_CLOUD_RUN_SERVICE" \
+              --project "$GCP_PROJECT_ID" \
+              --region "$GCP_REGION" \
+              --format='json' | node -e '
+                const fs = require("fs");
+                const svc = JSON.parse(fs.readFileSync(0, "utf8"));
+                const target = (svc.status?.traffic || []).find((t) => t.tag === "candidate");
+                console.log(target?.url || "");
+              ')"
+          fi
+          test -n "$CANDIDATE_URL"
+          echo "Smoke-testing candidate URL: ${CANDIDATE_URL}/health"
+          curl -fsS "${CANDIDATE_URL}/health"
+          gcloud run services update-traffic "$GCP_CLOUD_RUN_SERVICE" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --to-latest \
+            --quiet
+
+  deploy-summary:
+    name: deploy-summary
+    if: always()
+    needs: [ci, deploy-aws, deploy-gcp]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report deployment status
+        env:
+          CI_RESULT: ${{ needs.ci.result }}
+          AWS_RESULT: ${{ needs.deploy-aws.result }}
+          GCP_RESULT: ${{ needs.deploy-gcp.result }}
+        run: |
+          {
+            echo "## Ivaldi Forge Deploy Summary"
+            echo ""
+            echo "| Stage | Result |"
+            echo "| :--- | :--- |"
+            echo "| CI | \`${CI_RESULT}\` |"
+            echo "| AWS Deploy | \`${AWS_RESULT}\` |"
+            echo "| GCP Deploy | \`${GCP_RESULT}\` |"
+            echo ""
+            if [ "$AWS_RESULT" = "skipped" ] && [ "$GCP_RESULT" = "skipped" ]; then
+              echo "> Cloud deployments are disabled by default on the template repository so \`main\` stays green on Day 1."
+              echo "> To enable keyless OIDC/WIF deploys:"
+              echo "> - **AWS**: run \`scripts/aws-bootstrap.sh\` and set \`ENABLE_AWS_DEPLOY=true\` plus the printed \`gh variable set\` values."
+              echo "> - **GCP**: run \`scripts/gcp-bootstrap.sh\` and set \`ENABLE_GCP_DEPLOY=true\` plus the printed \`gh variable set\` values."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$CI_RESULT" = "failure" ] || [ "$CI_RESULT" = "cancelled" ]; then
+            exit 1
+          fi
+          if [ "$AWS_RESULT" = "failure" ] || [ "$AWS_RESULT" = "cancelled" ]; then
+            exit 1
+          fi
+          if [ "$GCP_RESULT" = "failure" ] || [ "$GCP_RESULT" = "cancelled" ]; then
+            exit 1
+          fi

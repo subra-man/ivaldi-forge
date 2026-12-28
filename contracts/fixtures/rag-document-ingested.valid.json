@@ -1,0 +1,8 @@
+{
+  "document_id": "doc-runbook-404",
+  "tenant_id": "tenant-alpha",
+  "allowed_principals": ["group:sre", "role:admin"],
+  "chunk_count": 6,
+  "embedding_model": "text-embedding-3-small",
+  "ingested_at": "2026-04-12T10:15:30Z"
+}

@@ -1,0 +1,38 @@
+name: Agent / RAG Capability
+description: Add or update an MCP tool, A2A skill, Hybrid RAG stage, or deterministic eval dataset.
+title: "[agent-rag] "
+labels: ["agent", "rag", "evals"]
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: Capability Type
+      options:
+        - MCP Tool (< 8 flat params + schema_sha256)
+        - A2A Agent Skill
+        - Hybrid RAG Ingestion / Retrieval Stage
+        - Guardrail Policy Rule
+        - Golden Eval Dataset Case
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Outcome & Schema Summary
+      description: Describe the outcome-oriented capability, flat input parameters (< 8), and version/hash pin expectations.
+    validations:
+      required: true
+  - type: textarea
+    id: acl
+    attributes:
+      label: ACL & Pre-Scoring Filter Impact
+      description: Confirm how allowed_principals is enforced before dense/BM25 scoring (zero leakage).
+    validations:
+      required: true
+  - type: textarea
+    id: evals
+    attributes:
+      label: Golden Eval Cases & Budget
+      description: Expected Recall@5, RAG Triad, max_steps, max_tokens, and forbidden actions.
+    validations:
+      required: true

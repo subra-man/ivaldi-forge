@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars (gitignored) and customize for your AWS account.
+
+project_name            = "ivaldi-forge"
+environment             = "dev"
+aws_region              = "us-east-1"
+github_repo             = "subra-man/ivaldi-forge"
+short_sha               = "dev"
+enable_eks              = true
+enable_ecs_fargate      = true
+enable_backing_services = true
+rds_instance_class      = "db.t4g.micro"
+rds_skip_final_snapshot = true
