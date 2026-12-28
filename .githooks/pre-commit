@@ -24,29 +24,29 @@ while IFS= read -r file; do
 done <<< "$staged_files"
 
 # Scan staged added lines for common credentials / private keys.
-added_lines="$(git diff --cached -U0 --diff-filter=ACM | grep '^+[^+]' || true)"
+added_lines="$(git diff --cached -U0 --diff-filter=ACM | grep -E -e '^\+[^+]' || true)"
 if [ -n "$added_lines" ]; then
-  if echo "$added_lines" | grep -qE '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----'; then
+  if grep -qE -e '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----' <<< "$added_lines"; then
     echo "ERROR [pre-commit]: PEM private key material detected in staged diff." >&2
     fail=1
   fi
-  if echo "$added_lines" | grep -qE '"type"[[:space:]]*:[[:space:]]*"service_account"'; then
+  if grep -qE -e '"type"[[:space:]]*:[[:space:]]*"service_account"' <<< "$added_lines"; then
     echo "ERROR [pre-commit]: GCP service_account JSON detected in staged diff." >&2
     fail=1
   fi
-  if echo "$added_lines" | grep -qE '\b(AKIA|ASIA)[0-9A-Z]{16}\b'; then
+  if grep -qE -e '\b(AKIA|ASIA)[0-9A-Z]{16}\b' <<< "$added_lines"; then
     echo "ERROR [pre-commit]: AWS access key ID (AKIA/ASIA) detected in staged diff." >&2
     fail=1
   fi
-  if echo "$added_lines" | grep -qE '\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b'; then
+  if grep -qE -e '\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b' <<< "$added_lines"; then
     echo "ERROR [pre-commit]: GitHub personal access token detected in staged diff." >&2
     fail=1
   fi
-  if echo "$added_lines" | grep -qE '\bsk-[A-Za-z0-9_-]{20,}\b'; then
+  if grep -qE -e '\bsk-[A-Za-z0-9_-]{20,}\b' <<< "$added_lines"; then
     echo "ERROR [pre-commit]: API secret key (sk-...) detected in staged diff." >&2
     fail=1
   fi
-  if echo "$added_lines" | grep -qE '\bAIza[0-9A-Za-z_-]{30,}\b'; then
+  if grep -qE -e '\bAIza[0-9A-Za-z_-]{30,}\b' <<< "$added_lines"; then
     echo "ERROR [pre-commit]: Google API key (AIza...) detected in staged diff." >&2
     fail=1
   fi
